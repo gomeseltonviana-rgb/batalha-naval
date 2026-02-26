@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BATALHA NAVAL — Online</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ocean: #0a1628; --deep: #060e1a; --wave: #0d2b4e;
+    --radar: #00ff88; --radar-dim: #00994d;
+    --hit: #ff4444; --miss: #4488cc;
+    --ship: #c8a96e; --ship-dark: #8b6914;
+    --gold: #ffd700; --warning: #ff8800;
+    --text: #b8d4f0; --border: #1a3a5c;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: var(--deep); color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    min-height: 100vh; overflow-x: hidden;
+    background-image:
+      radial-gradient(ellipse at 20% 50%, rgba(0,50,100,0.3) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 20%, rgba(0,100,80,0.15) 0%, transparent 40%);
+  }
+  body::before {
+    content:''; position:fixed; inset:0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px);
+    pointer-events:none; z-index:1000;
+  }
+  header {
+    text-align:center; padding:16px 20px;
+    border-bottom:1px solid var(--border);
+    background:linear-gradient(180deg, rgba(0,255,136,0.05) 0%, transparent 100%);
+    position:relative;
+  }
+  h1 {
+    font-family:'Orbitron',monospace; font-size:clamp(1.3rem,4vw,2.2rem);
+    font-weight:900; letter-spacing:0.3em; color:var(--radar);
+    text-shadow:0 0 20px rgba(0,255,136,0.5);
+  }
+  .subtitle { font-size:0.65rem; letter-spacing:0.4em; color:var(--radar-dim); margin-top:3px; }
+  .conn-badge {
+    position:absolute; top:50%; right:16px; transform:translateY(-50%);
+    font-size:0.65rem; display:flex; align-items:center; gap:6px; color:#446;
+  }
+  .conn-dot { width:8px; height:8px; border-radius:50%; background:#333; }
+  .conn-dot.online { background:var(--radar); box-shadow:0 0 8px var(--radar); animation:blink 2s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+  #status-bar {
+    display:flex; justify-content:center; align-items:center;
+    gap:24px; padding:10px 20px;
+    background:rgba(0,10,20,0.8); border-bottom:1px solid var(--border);
+    font-size:0.75rem; flex-wrap:wrap;
+  }
+  .player-status {
+    display:flex; align-items:center; gap:8px;
+    padding:5px 14px; border:1px solid var(--border); border-radius:2px;
+    transition:all 0.3s;
+  }
+  .player-status.active { border-color:var(--radar); background:rgba(0,255,136,0.08); box-shadow:0 0 12px rgba(0,255,136,0.2); }
+  .player-status.active .p-name { color:var(--radar); }
+  .p-name { font-family:'Orbitron',monospace; font-weight:700; font-size:0.7rem; letter-spacing:0.1em; }
+  .p-ships { font-size:0.65rem; color:#556; }
+  .p-ships span { color:var(--warning); }
+  #turn-msg { font-family:'Orbitron',monospace; font-size:0.8rem; color:var(--gold); text-align:center; letter-spacing:0.1em; animation:pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.6} }
+
+  #game-wrap { display:flex; flex-direction:column; align-items:center; padding:20px; gap:20px; }
+  .screen { display:none; width:100%; max-width:960px; }
+  .screen.active { display:flex; flex-direction:column; align-items:center; gap:20px; }
+
+  /* ---- LOBBY ---- */
+  .lobby-box {
+    max-width:460px; width:100%;
+    background:rgba(10,22,40,0.95); border:1px solid var(--border); padding:36px;
+    position:relative;
+  }
+  .lobby-box::before {
+    content:attr(data-label); position:absolute; top:-10px; left:20px;
+    background:var(--deep); padding:0 8px;
+    font-family:'Orbitron',monospace; font-size:0.6rem; letter-spacing:0.2em; color:var(--radar);
+  }
+  .lobby-box h2 { font-family:'Orbitron',monospace; font-size:0.9rem; letter-spacing:0.2em; color:var(--gold); margin-bottom:20px; }
+  .divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
+  .input-group { display:flex; gap:10px; align-items:center; margin-bottom:12px; }
+  .code-input {
+    font-family:'Orbitron',monospace; font-size:1.4rem; letter-spacing:0.4em;
+    background:rgba(0,0,0,0.4); border:1px solid var(--border); color:var(--gold);
+    padding:10px 14px; width:140px; text-align:center; text-transform:uppercase;
+    outline:none; transition:border-color 0.2s;
+  }
+  .code-input:focus { border-color:var(--radar); }
+  .code-display {
+    font-family:'Orbitron',monospace; font-size:2rem; letter-spacing:0.5em;
+    color:var(--gold); text-shadow:0 0 20px rgba(255,215,0,0.5);
+    text-align:center; padding:16px 0;
+    border:1px dashed var(--border); border-radius:2px;
+  }
+  .hint { font-size:0.67rem; color:#446; margin-top:6px; line-height:1.6; }
+
+  /* ---- BUTTONS ---- */
+  .btn {
+    font-family:'Orbitron',monospace; font-size:0.65rem; letter-spacing:0.15em;
+    padding:10px 20px; border:1px solid; background:transparent; cursor:pointer;
+    transition:all 0.2s; text-transform:uppercase; white-space:nowrap;
+  }
+  .btn-green { border-color:var(--radar); color:var(--radar); }
+  .btn-green:hover { background:rgba(0,255,136,0.1); box-shadow:0 0 15px rgba(0,255,136,0.3); }
+  .btn-green:disabled { opacity:0.3; cursor:not-allowed; }
+  .btn-gold { border-color:var(--gold); color:var(--gold); }
+  .btn-gold:hover { background:rgba(255,215,0,0.1); }
+  .btn-red { border-color:#aa3333; color:#cc4444; }
+  .btn-red:hover { background:rgba(200,50,50,0.1); }
+  .btn-sm { padding:6px 12px; font-size:0.6rem; }
+
+  /* ---- SETUP ---- */
+  .setup-panel {
+    background:rgba(10,22,40,0.9); border:1px solid var(--border); padding:20px;
+    width:100%; max-width:520px; position:relative;
+  }
+  .setup-panel::before {
+    content:attr(data-label); position:absolute; top:-10px; left:20px;
+    background:var(--deep); padding:0 8px;
+    font-family:'Orbitron',monospace; font-size:0.6rem; letter-spacing:0.2em; color:var(--radar);
+  }
+  .ship-list { display:flex; flex-direction:column; gap:6px; margin-bottom:14px; }
+  .ship-item {
+    display:flex; align-items:center; gap:10px; padding:7px 10px;
+    border:1px solid transparent; cursor:pointer; transition:all 0.2s; border-radius:2px;
+  }
+  .ship-item:hover { border-color:var(--radar-dim); background:rgba(0,255,136,0.04); }
+  .ship-item.selected { border-color:var(--radar); background:rgba(0,255,136,0.1); }
+  .ship-item.placed { border-color:var(--ship-dark); background:rgba(200,169,110,0.06); opacity:0.5; pointer-events:none; }
+  .ship-visual { display:flex; gap:2px; }
+  .ship-cell { width:13px; height:13px; background:var(--ship); border:1px solid var(--ship-dark); border-radius:1px; }
+  .ship-name { font-size:0.72rem; flex:1; }
+  .ship-size { color:#445; font-size:0.65rem; }
+  .controls-row { display:flex; gap:8px; margin-bottom:12px; align-items:center; flex-wrap:wrap; }
+  .orient-group { display:flex; gap:6px; }
+  .orient-btn {
+    font-family:'Share Tech Mono',monospace; font-size:0.65rem;
+    padding:5px 12px; border:1px solid #334; background:transparent; color:#557; cursor:pointer; transition:all 0.2s;
+  }
+  .orient-btn.active { border-color:var(--radar); color:var(--radar); background:rgba(0,255,136,0.08); }
+
+  /* ---- GRID ---- */
+  .grid-container { position:relative; }
+  .grid-label-row { display:flex; margin-left:22px; margin-bottom:2px; }
+  .grid-label-row span,.grid-row-label {
+    width:32px; height:18px; display:flex; align-items:center; justify-content:center;
+    font-size:0.58rem; color:#334; font-family:'Orbitron',monospace;
+  }
+  .grid-row { display:flex; align-items:center; }
+  .grid-row-label { width:22px; flex-shrink:0; }
+  .grid { display:grid; grid-template-columns:repeat(10,32px); grid-template-rows:repeat(10,32px); gap:1px; background:var(--border); border:1px solid var(--border); }
+  .cell {
+    width:32px; height:32px; background:var(--wave);
+    cursor:pointer; position:relative; transition:background 0.12s;
+  }
+  .cell::after { content:''; position:absolute; inset:0; background:radial-gradient(ellipse at 30% 30%, rgba(255,255,255,0.04) 0%, transparent 60%); }
+  .cell:hover { background:#143060; }
+  .cell.ship-placed { background:var(--ship-dark); border:1px solid var(--ship); }
+  .cell.ship-preview { background:rgba(200,169,110,0.35); }
+  .cell.ship-preview.invalid { background:rgba(255,68,68,0.35); }
+  .cell.hit { background:var(--hit) !important; cursor:default; animation:explode 0.3s ease-out; }
+  .cell.hit::before { content:'✕'; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#fff; font-size:15px; font-weight:bold; z-index:2; }
+  .cell.miss { background:rgba(68,136,204,0.25) !important; cursor:default; }
+  .cell.miss::before { content:'·'; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--miss); font-size:20px; font-weight:bold; z-index:2; }
+  .cell.sunk { background:#7a0000 !important; }
+  @keyframes explode { 0%{transform:scale(1.3)} 100%{transform:scale(1)} }
+  .cell.no-hover { cursor:default; }
+  .cell.no-hover:hover { background:var(--wave); }
+  .cell.can-attack { cursor:crosshair; }
+  .cell.can-attack:hover { background:rgba(255,80,80,0.28); }
+
+  /* ---- BATTLE ---- */
+  .boards-wrap { display:flex; gap:24px; flex-wrap:wrap; justify-content:center; align-items:flex-start; }
+  .board-panel { background:rgba(10,22,40,0.9); border:1px solid var(--border); padding:14px; position:relative; }
+  .board-panel::before {
+    content:attr(data-label); position:absolute; top:-10px; left:16px;
+    background:var(--deep); padding:0 8px;
+    font-family:'Orbitron',monospace; font-size:0.58rem; letter-spacing:0.15em; color:var(--radar-dim);
+  }
+  .board-panel.enemy-board::before { color:var(--hit); }
+  .board-panel.my-board::before { color:var(--radar); }
+  .board-title { font-family:'Orbitron',monospace; font-size:0.65rem; letter-spacing:0.12em; margin-bottom:10px; color:#445; }
+  .ships-remaining { display:flex; gap:4px; flex-wrap:wrap; margin-top:8px; }
+  .ship-dot { width:9px; height:9px; background:var(--ship); border-radius:50%; transition:all 0.3s; }
+  .ship-dot.sunk { background:#222; }
+
+  #battle-log {
+    width:100%; max-width:680px; background:rgba(6,14,26,0.9);
+    border:1px solid var(--border); padding:10px 14px;
+    max-height:110px; overflow-y:auto; font-size:0.68rem; line-height:1.8;
+  }
+  #battle-log::-webkit-scrollbar { width:3px; }
+  #battle-log::-webkit-scrollbar-thumb { background:var(--border); }
+  .log-hit{color:var(--hit)} .log-miss{color:var(--miss)} .log-sunk{color:var(--gold);font-weight:bold} .log-info{color:#446}
+
+  /* ---- WIN ---- */
+  .win-box {
+    max-width:460px; width:100%;
+    border:2px solid var(--gold); padding:44px 36px;
+    background:rgba(6,14,26,0.98);
+    box-shadow:0 0 40px rgba(255,215,0,0.3),0 0 80px rgba(255,215,0,0.1);
+    text-align:center;
+  }
+  .win-title { font-family:'Orbitron',monospace; font-size:1.8rem; font-weight:900; letter-spacing:0.3em; color:var(--gold); text-shadow:0 0 30px rgba(255,215,0,0.7); margin-bottom:8px; }
+  .win-sub { font-family:'Orbitron',monospace; font-size:0.8rem; letter-spacing:0.2em; color:var(--radar); margin-bottom:24px; }
+
+  /* ---- WAITING OVERLAY ---- */
+  #waiting-overlay {
+    display:none; position:fixed; inset:0; background:rgba(6,14,26,0.92);
+    z-index:500; align-items:center; justify-content:center; flex-direction:column; gap:20px;
+  }
+  #waiting-overlay.show { display:flex; }
+  .spinner {
+    width:50px; height:50px; border:3px solid var(--border);
+    border-top-color:var(--radar); border-radius:50%;
+    animation:spin 1s linear infinite;
+  }
+  @keyframes spin { to{transform:rotate(360deg)} }
+  .wait-text { font-family:'Orbitron',monospace; font-size:0.85rem; letter-spacing:0.2em; color:var(--radar-dim); }
+
+  /* notification toast */
+  #toast {
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
+    background:rgba(10,22,40,0.97); border:1px solid var(--radar);
+    padding:10px 22px; font-size:0.75rem; color:var(--radar);
+    font-family:'Orbitron',monospace; letter-spacing:0.1em;
+    opacity:0; transition:opacity 0.3s; pointer-events:none; z-index:9999;
+    white-space:nowrap;
+  }
+  #toast.show { opacity:1; }
+
+  @media(max-width:600px){
+    .cell{width:28px;height:28px}
+    .grid{grid-template-columns:repeat(10,28px);grid-template-rows:repeat(10,28px)}
+    .grid-label-row span,.grid-row-label{width:28px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚓ BATALHA NAVAL</h1>
+  <div class="subtitle">MULTIPLAYER ONLINE — TÁTICO NAVAL</div>
+  <div class="conn-badge">
+    <div class="conn-dot" id="conn-dot"></div>
+    <span id="conn-label">conectando...</span>
+  </div>
+</header>
+
+<div id="status-bar">
+  <div class="player-status" id="p1-status">
+    <div class="p-name" id="p1-name">JOGADOR 1</div>
+    <div class="p-ships">Navios: <span id="p1-ships">5</span></div>
+  </div>
+  <div id="turn-msg">— AGUARDANDO —</div>
+  <div class="player-status" id="p2-status">
+    <div class="p-name" id="p2-name">JOGADOR 2</div>
+    <div class="p-ships">Navios: <span id="p2-ships">5</span></div>
+  </div>
+</div>
+
+<div id="game-wrap">
+
+  <!-- LOBBY -->
+  <div id="lobby-screen" class="screen active">
+    <div class="lobby-box" data-label="NOVA PARTIDA">
+      <h2>CRIAR SALA</h2>
+      <p class="hint" style="margin-bottom:16px;">Crie uma sala e compartilhe o código com seu oponente.</p>
+      <button class="btn btn-green" onclick="createRoom()">▶ CRIAR SALA</button>
+      <div id="room-created" style="display:none; margin-top:20px;">
+        <p class="hint" style="margin-bottom:8px;color:#556;">Seu código de sala:</p>
+        <div class="code-display" id="room-code-display">----</div>
+        <p class="hint" style="margin-top:10px;">Compartilhe este código. Aguardando oponente...</p>
+        <div class="spinner" style="margin:20px auto 0;"></div>
+      </div>
+    </div>
+
+    <div class="lobby-box" data-label="ENTRAR EM SALA" style="margin-top:0">
+      <h2>ENTRAR NA PARTIDA</h2>
+      <p class="hint" style="margin-bottom:16px;">Insira o código recebido do criador da sala.</p>
+      <div class="input-group">
+        <input class="code-input" id="join-code" maxlength="4" placeholder="XXXX" oninput="this.value=this.value.toUpperCase()"/>
+        <button class="btn btn-gold" onclick="joinRoom()">ENTRAR ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETUP -->
+  <div id="setup-screen" class="screen">
+    <div class="setup-panel" data-label="POSICIONAMENTO DE FROTA">
+      <div id="setup-title" style="font-family:'Orbitron',monospace;font-size:0.75rem;letter-spacing:0.2em;color:var(--gold);margin-bottom:14px;">POSICIONE SUA FROTA</div>
+      <div class="ship-list" id="ship-list"></div>
+      <div class="controls-row">
+        <span style="font-size:0.68rem;color:#446;">Orientação:</span>
+        <div class="orient-group">
+          <button class="orient-btn active" id="btn-h" onclick="setOrientation('H')">HORIZ.</button>
+          <button class="orient-btn" id="btn-v" onclick="setOrientation('V')">VERT.</button>
+        </div>
+        <button class="btn btn-red btn-sm" onclick="clearBoard()" style="margin-left:auto;">LIMPAR</button>
+      </div>
+      <p class="hint">Clique em um navio, depois clique no grid para posicioná-lo.</p>
+    </div>
+    <div class="grid-container" id="setup-grid-wrap"></div>
+    <button class="btn btn-green" id="confirm-btn" onclick="confirmSetup()" disabled>CONFIRMAR POSICIONAMENTO ▶</button>
+  </div>
+
+  <!-- BATTLE -->
+  <div id="battle-screen" class="screen">
+    <div class="boards-wrap">
+      <div class="board-panel enemy-board" data-label="RADAR INIMIGO — ATAQUE">
+        <div class="board-title" id="enemy-title">TERRITÓRIO INIMIGO</div>
+        <div id="enemy-grid-wrap"></div>
+      </div>
+      <div class="board-panel my-board" data-label="MINHA FROTA">
+        <div class="board-title">MINHA DEFESA</div>
+        <div id="my-grid-wrap"></div>
+        <div style="margin-top:6px;font-size:0.62rem;color:#334;">Navios:</div>
+        <div class="ships-remaining" id="my-ships-dots"></div>
+      </div>
+    </div>
+    <div id="battle-log"><span class="log-info">// Sistema de combate online ativo...</span></div>
+  </div>
+
+  <!-- WIN -->
+  <div id="win-screen" class="screen">
+    <div class="win-box">
+      <div class="win-title" id="win-emoji">🏆</div>
+      <div class="win-sub" id="win-msg">VOCÊ VENCEU!</div>
+      <div id="win-stats" style="color:#446;font-size:0.75rem;margin-bottom:24px;line-height:1.8;"></div>
+      <button class="btn btn-green" onclick="requestRematch()">REVANCHE ▶</button>
+      <button class="btn btn-red" style="margin-top:10px;" onclick="location.reload()">SAIR</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- Waiting overlay -->
+<div id="waiting-overlay">
+  <div class="spinner"></div>
+  <div class="wait-text" id="wait-text">AGUARDANDO OPONENTE...</div>
+</div>
+
+<div id="toast"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+// ============ CONSTANTS ============
+const SHIP_DEFS = [
+  { name:'Porta-Aviões', size:5, id:0 },
+  { name:'Encouraçado',  size:4, id:1 },
+  { name:'Destróier',    size:3, id:2 },
+  { name:'Submarino',    size:3, id:3 },
+  { name:'Patrulha',     size:2, id:4 },
+];
+const ROWS = ['A','B','C','D','E','F','G','H','I','J'];
+
+// ============ STATE ============
+let socket;
+let myPlayerIdx = null;   // 0 or 1
+let roomCode = null;
+let myBoard = createEmptyBoard();
+let myShips = [];
+let myShipsPlaced = [];
+let opponentShots = []; // shots received
+let myShots = [];       // shots I fired
+let myAlive = 5;
+let opponentAlive = 5;
+let isMyTurn = false;
+let setupShipIdx = null;
+let orientation = 'H';
+let hoverCells = [];
+
+function createEmptyBoard() {
+  return Array.from({length:10},()=>Array(10).fill(0));
+}
+
+// ============ SOCKET ============
+function initSocket() {
+  socket = io();
+
+  socket.on('connect', ()=>{
+    document.getElementById('conn-dot').classList.add('online');
+    document.getElementById('conn-label').textContent = 'online';
+  });
+  socket.on('disconnect', ()=>{
+    document.getElementById('conn-dot').classList.remove('online');
+    document.getElementById('conn-label').textContent = 'desconectado';
+    showToast('Conexão perdida!');
+  });
+
+  socket.on('room_created', ({code, playerIdx})=>{
+    roomCode = code;
+    myPlayerIdx = playerIdx;
+    document.getElementById('room-code-display').textContent = code;
+    document.getElementById('room-created').style.display = 'block';
+    document.getElementById('p1-name').textContent = 'VOCÊ (P1)';
+  });
+
+  socket.on('room_joined', ({code, playerIdx})=>{
+    roomCode = code;
+    myPlayerIdx = playerIdx;
+    document.getElementById('p2-name').textContent = 'VOCÊ (P2)';
+  });
+
+  socket.on('game_start', ()=>{
+    showScreen('setup-screen');
+    buildSetupGrid();
+    initShipList();
+    document.getElementById('turn-msg').textContent='— POSICIONE SUA FROTA —';
+  });
+
+  socket.on('board_confirmed', ({message})=>{
+    showToast(message);
+    showWaiting('Aguardando oponente posicionar...');
+  });
+
+  socket.on('battle_start', ({firstTurn})=>{
+    hideWaiting();
+    isMyTurn = (firstTurn === myPlayerIdx);
+    showScreen('battle-screen');
+    buildBattleGrids();
+    updateTurnUI();
+    log('// Batalha iniciada! Boa sorte, Comandante.', 'log-info');
+  });
+
+  socket.on('attack_result', ({r, c, result, sunkShipId, attackerIdx})=>{
+    const iWasAttacker = (attackerIdx === myPlayerIdx);
+    const coord = `${ROWS[r]}${c+1}`;
+    const attackerName = attackerIdx===0 ? document.getElementById('p1-name').textContent : document.getElementById('p2-name').textContent;
+
+    if(iWasAttacker) {
+      // Mark on enemy grid
+      const el = document.getElementById(`enemy-${r}-${c}`);
+      if(el) {
+        el.classList.remove('can-attack');
+        el.classList.add(result==='miss'?'miss':'hit');
+      }
+      myShots.push({r,c,result});
+    } else {
+      // Mark on my grid
+      const el = document.getElementById(`my-${r}-${c}`);
+      if(el) el.classList.add(result==='miss'?'miss':'hit');
+      opponentShots.push({r,c,result});
+    }
+
+    // Log
+    if(result==='sunk') {
+      const sName = sunkShipId!==null ? SHIP_DEFS[sunkShipId].name : 'navio';
+      log(`💥 ${attackerName} AFUNDOU ${sName} em ${coord}!`, 'log-sunk');
+      if(!iWasAttacker) {
+        opponentAlive--;
+        document.getElementById('p'+(myPlayerIdx+1)+'-ships').textContent=opponentAlive; // own ships in status
+        updateShipDots();
+      } else {
+        opponentAlive--;
+      }
+    } else if(result==='hit') {
+      log(`🎯 ${attackerName} ACERTOU ${coord}!`, 'log-hit');
+    } else {
+      log(`〇 ${attackerName} errou em ${coord}`, 'log-miss');
+    }
+  });
+
+  socket.on('turn_change', ({currentTurn})=>{
+    isMyTurn = (currentTurn === myPlayerIdx);
+    updateTurnUI();
+    // Re-mark attack cells
+    if(isMyTurn) enableAttackCells();
+    else disableAttackCells();
+  });
+
+  socket.on('game_over', ({winnerIdx})=>{
+    const iWon = (winnerIdx === myPlayerIdx);
+    showScreen('win-screen');
+    document.getElementById('win-emoji').textContent = iWon ? '🏆' : '💀';
+    document.getElementById('win-msg').textContent = iWon ? 'VOCÊ VENCEU A BATALHA!' : 'VOCÊ FOI DERROTADO...';
+    document.getElementById('win-stats').innerHTML =
+      `Seus acertos: ${myShots.filter(s=>s.result!=='miss').length}<br>
+       Acertos do oponente: ${opponentShots.filter(s=>s.result!=='miss').length}`;
+  });
+
+  socket.on('opponent_left', ()=>{
+    showToast('Oponente desconectou!');
+    hideWaiting();
+  });
+
+  socket.on('rematch_requested', ()=>{
+    showToast('Oponente quer revanche!');
+    // auto-accept for simplicity
+    socket.emit('rematch_accept', {code: roomCode});
+  });
+
+  socket.on('error_msg', (msg)=>{
+    showToast('ERRO: ' + msg);
+  });
+}
+
+// ============ LOBBY ============
+function createRoom() {
+  socket.emit('create_room');
+}
+
+function joinRoom() {
+  const code = document.getElementById('join-code').value.trim().toUpperCase();
+  if(code.length!==4) { showToast('Código deve ter 4 caracteres'); return; }
+  socket.emit('join_room', {code});
+}
+
+// ============ SETUP ============
+function buildSetupGrid() {
+  const wrap = document.getElementById('setup-grid-wrap');
+  wrap.innerHTML='';
+  wrap.appendChild(buildGridEl('setup', cellClickSetup, cellHoverSetup, cellLeaveSetup));
+  renderSetupBoard();
+}
+
+function initShipList() {
+  const list = document.getElementById('ship-list');
+  list.innerHTML='';
+  SHIP_DEFS.forEach((s,i)=>{
+    const placed = myShipsPlaced.includes(i);
+    const div = document.createElement('div');
+    div.className='ship-item'+(placed?' placed':'');
+    div.id=`ship-item-${i}`;
+    div.onclick=()=>selectShip(i);
+    div.innerHTML=`
+      <div class="ship-visual">${'<div class="ship-cell"></div>'.repeat(s.size)}</div>
+      <div class="ship-name">${s.name}</div>
+      <div class="ship-size">[${s.size}]</div>
+      ${placed?'<span style="color:var(--radar);font-size:0.62rem;">✓</span>':''}
+    `;
+    list.appendChild(div);
+  });
+  checkConfirmBtn();
+}
+
+function selectShip(i) {
+  if(myShipsPlaced.includes(i)) return;
+  setupShipIdx=i;
+  document.querySelectorAll('.ship-item').forEach((el,idx)=>el.classList.toggle('selected',idx===i));
+}
+
+function setOrientation(o) {
+  orientation=o;
+  document.getElementById('btn-h').classList.toggle('active',o==='H');
+  document.getElementById('btn-v').classList.toggle('active',o==='V');
+}
+
+function getShipCells(r,c,size,orient) {
+  const cells=[];
+  for(let i=0;i<size;i++) cells.push(orient==='H'?[r,c+i]:[r+i,c]);
+  return cells;
+}
+
+function isValidPlacement(cells, board) {
+  for(const [r,c] of cells) {
+    if(r<0||r>9||c<0||c>9||board[r][c]) return false;
+  }
+  return true;
+}
+
+function cellHoverSetup(r,c) {
+  if(setupShipIdx===null) return;
+  clearPreview();
+  const cells=getShipCells(r,c,SHIP_DEFS[setupShipIdx].size,orientation);
+  const valid=isValidPlacement(cells,myBoard);
+  hoverCells=cells;
+  cells.forEach(([rr,cc])=>{ const el=document.getElementById(`setup-${rr}-${cc}`); if(el) el.classList.add('ship-preview',valid?'':'invalid'); });
+}
+
+function cellLeaveSetup() { clearPreview(); }
+
+function clearPreview() {
+  hoverCells.forEach(([r,c])=>{ const el=document.getElementById(`setup-${r}-${c}`); if(el) el.classList.remove('ship-preview','invalid'); });
+  hoverCells=[];
+}
+
+function cellClickSetup(r,c) {
+  if(setupShipIdx===null) return;
+  const cells=getShipCells(r,c,SHIP_DEFS[setupShipIdx].size,orientation);
+  if(!isValidPlacement(cells,myBoard)) return;
+  cells.forEach(([rr,cc])=>{ myBoard[rr][cc]=setupShipIdx+1; });
+  myShips.push({id:setupShipIdx, cells, hits:[]});
+  myShipsPlaced.push(setupShipIdx);
+  setupShipIdx=null;
+  clearPreview();
+  initShipList();
+  renderSetupBoard();
+}
+
+function clearBoard() {
+  myBoard=createEmptyBoard(); myShips=[]; myShipsPlaced=[];
+  setupShipIdx=null; initShipList();
+  renderSetupBoard();
+}
+
+function renderSetupBoard() {
+  for(let r=0;r<10;r++) for(let c=0;c<10;c++) {
+    const el=document.getElementById(`setup-${r}-${c}`); if(!el) continue;
+    el.className='cell';
+    if(myBoard[r][c]) el.classList.add('ship-placed');
+  }
+}
+
+function checkConfirmBtn() {
+  document.getElementById('confirm-btn').disabled = myShipsPlaced.length<SHIP_DEFS.length;
+}
+
+function confirmSetup() {
+  if(myShipsPlaced.length<SHIP_DEFS.length) return;
+  socket.emit('board_ready', { code:roomCode, board:myBoard, ships:myShips });
+}
+
+// ============ BATTLE ============
+function buildBattleGrids() {
+  // Enemy grid
+  const ew=document.getElementById('enemy-grid-wrap'); ew.innerHTML='';
+  ew.appendChild(buildGridEl('enemy',(r,c)=>attackCell(r,c),null,null));
+
+  // My grid
+  const mw=document.getElementById('my-grid-wrap'); mw.innerHTML='';
+  mw.appendChild(buildGridEl('my',null,null,null));
+  for(let r=0;r<10;r++) for(let c=0;c<10;c++) {
+    const el=document.getElementById(`my-${r}-${c}`); if(!el) continue;
+    el.classList.add('no-hover');
+    if(myBoard[r][c]) el.classList.add('ship-placed');
+  }
+
+  // Ships dots
+  updateShipDots();
+  if(isMyTurn) enableAttackCells();
+  else disableAttackCells();
+}
+
+function enableAttackCells() {
+  for(let r=0;r<10;r++) for(let c=0;c<10;c++) {
+    const el=document.getElementById(`enemy-${r}-${c}`); if(!el) continue;
+    if(!el.classList.contains('hit')&&!el.classList.contains('miss')) {
+      el.classList.add('can-attack'); el.classList.remove('no-hover');
+    }
+  }
+}
+
+function disableAttackCells() {
+  for(let r=0;r<10;r++) for(let c=0;c<10;c++) {
+    const el=document.getElementById(`enemy-${r}-${c}`); if(!el) continue;
+    el.classList.remove('can-attack'); el.classList.add('no-hover');
+  }
+}
+
+function attackCell(r,c) {
+  if(!isMyTurn) { showToast('Não é sua vez!'); return; }
+  if(myShots.find(s=>s.r===r&&s.c===c)) return;
+  isMyTurn=false; // optimistic
+  disableAttackCells();
+  socket.emit('attack', {code:roomCode, r, c});
+}
+
+function updateTurnUI() {
+  const myName = myPlayerIdx===0?document.getElementById('p1-name').textContent:document.getElementById('p2-name').textContent;
+  if(isMyTurn) {
+    document.getElementById('turn-msg').textContent='⚡ SEU TURNO — ATAQUE!';
+    document.getElementById(`p${myPlayerIdx+1}-status`).classList.add('active');
+    document.getElementById(`p${2-myPlayerIdx}-status`).classList.remove('active');
+  } else {
+    document.getElementById('turn-msg').textContent='⏳ AGUARDANDO OPONENTE...';
+    document.getElementById(`p${myPlayerIdx+1}-status`).classList.remove('active');
+    document.getElementById(`p${2-myPlayerIdx}-status`).classList.add('active');
+  }
+}
+
+function updateShipDots() {
+  const el=document.getElementById('my-ships-dots'); if(!el) return;
+  el.innerHTML='';
+  myShips.forEach(ship=>{
+    const dot=document.createElement('div');
+    dot.className='ship-dot';
+    const isSunk=ship.cells.every(([r,c])=>opponentShots.some(s=>s.r===r&&s.c===c));
+    if(isSunk) dot.classList.add('sunk');
+    el.appendChild(dot);
+  });
+}
+
+function requestRematch() {
+  socket.emit('rematch_request', {code:roomCode});
+  // Reset local state
+  myBoard=createEmptyBoard(); myShips=[]; myShipsPlaced=[];
+  myShots=[]; opponentShots=[]; myAlive=5; opponentAlive=5;
+}
+
+// ============ GRID BUILDER ============
+function buildGridEl(id, clickCb, hoverCb, leaveCb) {
+  const container=document.createElement('div');
+  const labelRow=document.createElement('div'); labelRow.className='grid-label-row';
+  for(let c=0;c<10;c++) { const s=document.createElement('span'); s.textContent=c+1; labelRow.appendChild(s); }
+  container.appendChild(labelRow);
+  for(let r=0;r<10;r++) {
+    const row=document.createElement('div'); row.className='grid-row';
+    const rl=document.createElement('div'); rl.className='grid-row-label'; rl.textContent=ROWS[r]; row.appendChild(rl);
+    const gridRow=document.createElement('div'); gridRow.style.display='flex'; gridRow.style.gap='1px';
+    for(let c=0;c<10;c++) {
+      const cell=document.createElement('div'); cell.className='cell';
+      cell.id=`${id}-${r}-${c}`; cell.dataset.r=r; cell.dataset.c=c;
+      if(clickCb) cell.addEventListener('click',()=>clickCb(r,c));
+      if(hoverCb) cell.addEventListener('mouseenter',()=>hoverCb(r,c));
+      if(leaveCb) cell.addEventListener('mouseleave',leaveCb);
+      gridRow.appendChild(cell);
+    }
+    row.appendChild(gridRow); container.appendChild(row);
+  }
+  return container;
+}
+
+// ============ UTILS ============
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function showWaiting(msg) {
+  document.getElementById('wait-text').textContent=msg||'AGUARDANDO...';
+  document.getElementById('waiting-overlay').classList.add('show');
+}
+
+function hideWaiting() {
+  document.getElementById('waiting-overlay').classList.remove('show');
+}
+
+function showToast(msg) {
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),3000);
+}
+
+function log(msg, cls) {
+  const el=document.getElementById('battle-log');
+  el.innerHTML+=`<div class="${cls||''}">${msg}</div>`;
+  el.scrollTop=el.scrollHeight;
+}
+
+// ============ INIT ============
+initSocket();
+</script>
+</body>
+</html>
